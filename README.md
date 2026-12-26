@@ -1,6 +1,28 @@
 # MarkTool
 
-面向图像数据与视觉任务的协同标注与质量管理平台，覆盖数据集导入与管理、多类型可视化标注、任务分发与进度追踪、多人一致性评估、多轮复检与最终裁决导出全流程。
+<p align="center">
+  <strong>面向图像数据与视觉任务的协同标注与质量管理平台</strong>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white" alt="Python 3.10+" />
+  <img src="https://img.shields.io/badge/Django-5.2-092E20?logo=django&logoColor=white" alt="Django 5.2" />
+  <img src="https://img.shields.io/badge/Vue-3.5-4FC08D?logo=vuedotjs&logoColor=white" alt="Vue 3.5" />
+  <img src="https://img.shields.io/badge/Vuetify-3.8-1867C0?logo=vuetify&logoColor=white" alt="Vuetify 3.8" />
+  <img src="https://img.shields.io/badge/Vite-6-646CFF?logo=vite&logoColor=white" alt="Vite 6" />
+</p>
+
+MarkTool 覆盖数据集导入与管理、多类型可视化标注、任务分发与进度追踪、多人一致性评估、多轮复检与最终裁决导出全流程，适用于图像质量评估、美学评分、成对偏好比较、目标定位及图文问答等标注场景。
+
+## 界面预览
+
+| 数据集与样本管理工作台 | 创建标注任务与题型快照配置 |
+| :---: | :---: |
+| ![数据集与样本管理工作台](docs/screenshots/dataset-workspace.png) | ![创建标注任务与题型快照配置](docs/screenshots/create-task.png) |
+| **标注详情可视化检视器（按题汇总 / 按标注员对比）** | **任务质检、批次演化与终审裁决中心** |
+| ![标注详情可视化检视器](docs/screenshots/annotation-inspector.png) | ![任务质检与终审中心](docs/screenshots/task-quality.png) |
+
+> 点击任意截图可放大查看细节。
 
 ## 核心特性
 
@@ -26,7 +48,7 @@
 ### 4. 质量评估、复检与裁决闭环
 - **可视化样本审阅**：提供按题汇总与按标注员对比双视图，直观呈现双图投票比例条、评分分布以及边界框/坐标点叠加图。
 - **自动一致性指标**：按题型自动计算一致率、选项分布、评分标准差以及边界框平均 IoU 等质量指标，辅助快速定位低一致样本。
-- **多轮复检与最终裁决**：支持将低一致样本发起复检轮次，并允许管理员对争议样本录入最终裁决结果，纳入最终数据集导出。
+- **多轮复检与最终裁决**：支持将低一致样本发起复检轮次，直观对比不同批次间的一致性演化，并允许管理员对争议样本录入最终裁决结果，纳入最终数据集导出。
 
 ### 5. 角色权限与成员管理
 - 基于 JWT 的认证与自动刷新机制，区分管理员与普通标注员视角。
@@ -53,15 +75,17 @@
 │   ├── .env.example          # 环境变量配置示例
 │   ├── manage.py
 │   └── requirements.txt
-└── frontend/                 # Vue 3 + Vuetify 3 前端
-    ├── src/
-    │   ├── components/       # 通用组件（导航、认证外壳、模板编辑器、标注可视化检查器等）
-    │   ├── views/            # 业务页面（任务管理、数据集、成员、标注工作台、质检中心等）
-    │   ├── stores/           # Pinia 状态管理
-    │   ├── router/           # 路由与权限守卫
-    │   └── utils/            # 题型定义、坐标归一化与状态辅助工具
-    ├── vite.config.js
-    └── package.json
+├── frontend/                 # Vue 3 + Vuetify 3 前端
+│   ├── src/
+│   │   ├── components/       # 通用组件（导航、认证外壳、模板编辑器等）
+│   │   ├── views/            # 业务页面（任务管理、数据集、成员、标注工作台、质检中心等）
+│   │   ├── stores/           # Pinia 状态管理
+│   │   ├── router/           # 路由与权限守卫
+│   │   └── utils/            # 题型定义、坐标归一化与状态辅助工具
+│   ├── vite.config.js
+│   └── package.json
+└── docs/
+    └── screenshots/          # README 界面预览截图
 ```
 
 ## 快速开始
