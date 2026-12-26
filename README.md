@@ -16,11 +16,13 @@ MarkTool 覆盖数据集标准化导入与管理、黄金校准题库、七类�
 
 ## 界面预览
 
-| 数据集与样本管理工作台 | 创建标注任务与题型快照配置 |
+| 自动切包静态指派与实时分包预览矩阵 | 统一任务工作台 · L1/L2/L3 三级质检闭环 |
 | :---: | :---: |
-| ![数据集与样本管理工作台](docs/screenshots/dataset-workspace.png) | ![创建标注任务与题型快照配置](docs/screenshots/create-task.png) |
-| **标注详情可视化检视器（按题汇总 / 按标注员对比）** | **任务质检、批次演化与终审裁决中心** |
-| ![标注详情可视化检视器](docs/screenshots/annotation-inspector.png) | ![任务质检与终审中心](docs/screenshots/task-quality.png) |
+| ![自动切包与分包预览矩阵](docs/screenshots/task-dispatch-batching.png) | ![三级质检漏斗与AI诊断](docs/screenshots/three-level-quality.png) |
+| **L3 单样本 AI 视觉分歧审阅与一键终审** | **数据集黄金校准题库（支持美学评分区间容差）** |
+| ![L3单样本AI视觉审阅与终审](docs/screenshots/ai-visual-adjudication.png) | ![数据集黄金校准题库](docs/screenshots/gold-sample-bank.png) |
+| **标注详情可视化检视器（按题汇总 / 按标注员对比）** | **创建标注任务与题型快照配置** |
+| ![标注详情可视化检视器](docs/screenshots/annotation-inspector.png) | ![创建标注任务与题型快照配置](docs/screenshots/create-task.png) |
 
 > 点击任意截图可放大查看细节。
 
