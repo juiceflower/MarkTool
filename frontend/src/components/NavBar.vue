@@ -62,7 +62,7 @@ const loggingOut = ref(false)
 const home = computed(() => ({ name: member.is_auth ? (member.is_staff ? 'taskManage' : 'task') : 'login' }))
 const userItems = [{ name: 'task', label: '我的任务', icon: 'mdi-clipboard-text-outline', related: ['TaskPreview', 'LabelImage'] }]
 const adminItems = [
-  { name: 'taskManage', label: '标注任务', icon: 'mdi-clipboard-text-outline', related: ['createTask', 'taskDetail', 'taskConfig', 'taskProgress', 'taskAssignment', 'taskQuality', 'taskImageReview'] },
+  { name: 'taskManage', label: '标注任务', icon: 'mdi-clipboard-text-outline', related: ['createTask', 'taskWorkspace', 'taskDetail', 'taskConfig', 'taskProgress', 'taskAssignment', 'taskQuality', 'taskImageReview'] },
   { name: 'photoManage', label: '数据集', icon: 'mdi-database-outline', related: ['imageDetail', 'datasetExport'] },
   { name: 'userManage', label: '成员管理', icon: 'mdi-account-group-outline', related: ['annotator-stats'] },
 ]

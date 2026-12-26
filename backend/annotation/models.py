@@ -96,6 +96,7 @@ class AnnotationTask(models.Model):
         max_length=5, choices=[("IMAGE", "单图"), ("PAIR", "图片对")], default="IMAGE"
     )
     template_snapshot = models.JSONField(null=True, blank=True, editable=False)
+    batch_config = models.JSONField(default=dict, blank=True, verbose_name="分包与防偏配置")
 
     parent_task = models.ForeignKey(
         "self", null=True, blank=True, on_delete=models.PROTECT, related_name="reannotation_rounds",
@@ -263,6 +264,8 @@ class UserTask(models.Model):
         auto_now_add=True,
         verbose_name="分配日期",
     )
+    is_excluded = models.BooleanField(default=False, verbose_name="质检屏蔽标记")
+    exclude_reason = models.CharField(max_length=255, blank=True, default="", verbose_name="屏蔽原因")
 
     class Meta:
         verbose_name = "用户任务"
@@ -472,3 +475,221 @@ class SampleAdjudication(models.Model):
     def __str__(self):
         target = f"Pair {self.pair_id}" if self.pair_id else f"Image {self.image_id}"
         return f"Adjudication<Task {self.task_id} | {target}>"
+
+
+class GoldSample(models.Model):
+    """
+    数据集黄金校准样本（Honeypot / Gold Standard）
+    用于在分包派发时无感混入标注员任务包，进行 L1 人员质检
+    """
+
+    id = models.AutoField(primary_key=True)
+    dataset = models.ForeignKey(
+        DataSet,
+        on_delete=models.CASCADE,
+        related_name="gold_samples",
+        verbose_name="所属数据集",
+    )
+    sample_type = models.CharField(
+        max_length=5,
+        choices=[("IMAGE", "单图"), ("PAIR", "图片对")],
+        default="IMAGE",
+    )
+    image = models.ForeignKey(
+        Image,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="gold_samples",
+        verbose_name="单图样本",
+    )
+    pair = models.ForeignKey(
+        ComparisonPair,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="gold_samples",
+        verbose_name="成对样本",
+    )
+    expected_answers = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name="预期标准或容差规则",
+        help_text="按 template_id 映射，如 {'12': {'min': 4.0, 'max': 5.0}} 或 {'15': {'values': ['FIRST']}}",
+    )
+    note = models.TextField(blank=True, default="", verbose_name="黄金题说明")
+    is_active = models.BooleanField(default=True, verbose_name="是否启用")
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="创建人",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "黄金校准样本"
+        verbose_name_plural = "黄金校准样本"
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(image__isnull=False, pair__isnull=True)
+                    | models.Q(image__isnull=True, pair__isnull=False)
+                ),
+                name="gold_sample_exactly_one_target",
+            ),
+            models.UniqueConstraint(
+                fields=["dataset", "image"],
+                condition=models.Q(image__isnull=False),
+                name="unique_dataset_gold_image",
+            ),
+            models.UniqueConstraint(
+                fields=["dataset", "pair"],
+                condition=models.Q(pair__isnull=False),
+                name="unique_dataset_gold_pair",
+            ),
+        ]
+
+    def __str__(self):
+        target = f"Pair {self.pair_id}" if self.pair_id else f"Image {self.image_id}"
+        return f"GoldSample<DS {self.dataset_id} | {target}>"
+
+
+class UserTaskSample(models.Model):
+    """
+    标注员专属切包样本序列：支持自动均匀切包、独立随机打乱与无感黄金题混排
+    """
+
+    id = models.AutoField(primary_key=True)
+    user_task = models.ForeignKey(
+        UserTask,
+        on_delete=models.CASCADE,
+        related_name="assigned_samples",
+        verbose_name="用户任务",
+    )
+    image = models.ForeignKey(
+        Image,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="单图样本",
+    )
+    pair = models.ForeignKey(
+        ComparisonPair,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="成对样本",
+    )
+    order_index = models.PositiveIntegerField(default=0, verbose_name="个人展示序号")
+    is_gold = models.BooleanField(default=False, verbose_name="是否为暗埋黄金题")
+    gold_sample = models.ForeignKey(
+        GoldSample,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="关联黄金题",
+    )
+
+    class Meta:
+        verbose_name = "用户任务专属样本"
+        verbose_name_plural = "用户任务专属样本"
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(image__isnull=False, pair__isnull=True)
+                    | models.Q(image__isnull=True, pair__isnull=False)
+                ),
+                name="user_task_sample_exactly_one_target",
+            ),
+            models.UniqueConstraint(
+                fields=["user_task", "image"],
+                condition=models.Q(image__isnull=False),
+                name="unique_user_task_image_sample",
+            ),
+            models.UniqueConstraint(
+                fields=["user_task", "pair"],
+                condition=models.Q(pair__isnull=False),
+                name="unique_user_task_pair_sample",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["user_task", "order_index"]),
+            models.Index(fields=["user_task", "is_gold"]),
+        ]
+
+    def __str__(self):
+        target = f"Pair {self.pair_id}" if self.pair_id else f"Image {self.image_id}"
+        return f"UserTaskSample<UT {self.user_task_id} #{self.order_index} | {target}>"
+
+
+class AIQualityAudit(models.Model):
+    """
+    L3 多模态 VLM 视觉分歧审计记录与采纳闭环
+    """
+
+    SCOPE_CHOICES = [
+        ("SAMPLE", "单样本视觉分析"),
+        ("TASK", "任务级根因诊断"),
+    ]
+    ADOPTION_CHOICES = [
+        ("PENDING", "待处理"),
+        ("ADOPTED", "直接采纳"),
+        ("MODIFIED", "修改后采纳"),
+        ("DISMISSED", "未采纳"),
+    ]
+
+    id = models.AutoField(primary_key=True)
+    task = models.ForeignKey(
+        AnnotationTask,
+        on_delete=models.CASCADE,
+        related_name="ai_audits",
+        verbose_name="所属主任务",
+    )
+    scope = models.CharField(max_length=16, choices=SCOPE_CHOICES, default="SAMPLE")
+    image = models.ForeignKey(
+        Image,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    pair = models.ForeignKey(
+        ComparisonPair,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    provider = models.CharField(max_length=32, default="mock")
+    model_name = models.CharField(max_length=128, blank=True, default="")
+    result = models.JSONField(default=dict, blank=True)
+    latency_ms = models.PositiveIntegerField(default=0)
+    prompt_tokens = models.PositiveIntegerField(default=0)
+    completion_tokens = models.PositiveIntegerField(default=0)
+    adoption_status = models.CharField(max_length=16, choices=ADOPTION_CHOICES, default="PENDING")
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "AI质检视觉审计"
+        verbose_name_plural = "AI质检视觉审计"
+        indexes = [
+            models.Index(fields=["task", "scope", "-id"]),
+        ]
+
+    def __str__(self):
+        return f"AIQualityAudit<Task {self.task_id} | {self.scope} | {self.model_name}>"

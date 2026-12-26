@@ -1,11 +1,11 @@
 <template>
-  <div class="workspace-page quality-page">
-    <header class="workspace-heading quality-heading">
+  <div :class="embedded ? 'quality-page quality-page--embedded' : 'workspace-page quality-page'">
+    <header v-if="!embedded" class="workspace-heading quality-heading">
       <div>
-        <v-btn v-if="task" :to="{ name: 'taskProgress', params: { id: task.id } }" variant="text"
+        <v-btn v-if="task" :to="{ name: 'taskWorkspace', params: { id: task.id }, query: { tab: 'progress' } }" variant="text"
           prepend-icon="mdi-arrow-left" class="ml-n4 mb-1">返回任务进度</v-btn>
         <h1>任务质检与终审</h1>
-        <p v-if="task">{{ task.name }} · 按题型量化一致性、发起追加复标或直接终审裁定</p>
+        <p v-if="task">{{ task.name }} · L1 黄金题拦截、L2 多人一致性评估、L3 AI 视觉分歧审计与终审裁定</p>
       </div>
       <div v-if="runs.length" class="batch-picker">
         <v-select
@@ -27,13 +27,89 @@
     <v-alert v-if="error" type="error" variant="tonal" class="mb-4" closable @click:close="error = ''">{{ error }}</v-alert>
     <v-alert v-if="success" type="success" variant="tonal" class="mb-4" closable @click:close="success = ''">{{ success }}</v-alert>
 
-    <!-- 规则与运行条 -->
+    <!-- L1 人员质检栏：黄金校准题通过率与一键屏蔽划水标注员 -->
+    <v-card v-if="goldQc.length" flat class="workspace-panel pa-5 mb-4 l1-gold-panel">
+      <div class="d-flex align-center justify-space-between flex-wrap ga-2 mb-3">
+        <div>
+          <div class="d-flex align-center ga-2">
+            <v-chip size="x-small" color="amber-darken-3" variant="flat">L1 人员质检</v-chip>
+            <h2 class="workspace-section-title">黄金校准题与异常人员过滤</h2>
+          </div>
+          <p class="text-caption text-medium-emphasis mt-1">
+            屏蔽未通过黄金题的异常人员后，点击下方「运行新质检」即可用干净票重算 L2 一致率，原始记录始终安全保留。
+          </p>
+        </div>
+        <v-chip v-if="excludedCount" size="small" color="error" variant="tonal">
+          已屏蔽 {{ excludedCount }} 人
+        </v-chip>
+      </div>
+
+      <div class="l1-annotator-grid">
+        <div
+          v-for="item in goldQc"
+          :key="item.user_task_id"
+          class="l1-user-card"
+          :class="{
+            'l1-user-card--excluded': item.is_excluded,
+            'l1-user-card--warn': !item.is_excluded && (item.status === 'FAIL' || item.status === 'WARN'),
+          }"
+        >
+          <div class="d-flex align-center justify-space-between ga-2 mb-1">
+            <div class="d-flex align-center ga-2 min-w-0">
+              <strong class="text-body-2 text-truncate">{{ item.username }}</strong>
+              <v-chip
+                v-if="item.gold_total > 0"
+                size="x-small"
+                :color="item.status === 'PASS' ? 'success' : item.status === 'WARN' ? 'warning' : item.status === 'FAIL' ? 'error' : 'secondary'"
+                variant="tonal"
+              >
+                {{ item.pass_rate != null ? `黄金 ${Math.round(item.pass_rate * 100)}% (${item.gold_passed}/${item.gold_answered})` : '待作答' }}
+              </v-chip>
+              <v-chip v-else size="x-small" color="secondary" variant="outlined">无黄金题</v-chip>
+            </div>
+            <v-btn
+              size="x-small"
+              :color="item.is_excluded ? 'success' : 'error'"
+              :variant="item.is_excluded ? 'tonal' : 'outlined'"
+              :loading="togglingExcludeId === item.user_task_id"
+              @click="toggleExclude(item)"
+            >
+              {{ item.is_excluded ? '恢复计入' : '屏蔽记录' }}
+            </v-btn>
+          </div>
+          <div class="text-caption text-medium-emphasis">
+            常规 {{ item.regular_count }} 题
+            <span v-if="item.is_excluded" class="text-error ml-2">· 已屏蔽（{{ item.exclude_reason || 'L1 异常' }}）</span>
+          </div>
+        </div>
+      </div>
+    </v-card>
+
+    <!-- L2 规则与运行条 -->
     <div v-if="task" class="workspace-panel quality-controls">
       <div class="rules-copy">
-        <h2 class="workspace-section-title">质检判定规则</h2>
-        <p>合并原任务与已完成复标轮次计算；平局计入有效票，跳过不计票。</p>
+        <div class="d-flex align-center ga-2">
+          <v-chip size="x-small" color="primary" variant="flat">L2 样本质检</v-chip>
+          <h2 class="workspace-section-title">质检判定规则</h2>
+        </div>
+        <p>合并原任务与已完成复标轮次计算（自动过滤 L1 屏蔽人员与隐藏黄金题）；平局计入有效票，跳过不计票。</p>
       </div>
       <v-form class="quality-form" @submit.prevent="runQuality">
+        <v-select
+          v-if="embedded && runs.length"
+          :model-value="selectedRunId"
+          :items="runs"
+          :item-title="runTitle"
+          item-value="id"
+          label="质检批次"
+          variant="outlined"
+          density="compact"
+          hide-details
+          style="min-width: 140px;"
+          @update:model-value="load"
+        >
+          <template #selection="{ item }">批次 #{{ item.value }}</template>
+        </v-select>
         <v-text-field v-model="minVotes" label="最低有效票数" type="number" :min="2" :max="20"
           variant="outlined" density="compact" hide-details />
         <v-text-field v-model="threshold" label="一致性阈值 (0–1)" type="number" :min="0" :max="1" step="0.05"
@@ -44,6 +120,79 @@
         </v-btn>
       </v-form>
     </div>
+
+    <!-- L3 多模态 AI 任务级根因诊断与规范补丁面板 -->
+    <v-card v-if="result" flat class="workspace-panel pa-5 mt-4 l3-ai-panel">
+      <div class="d-flex align-center justify-space-between flex-wrap ga-3 mb-3">
+        <div>
+          <div class="d-flex align-center flex-wrap ga-2">
+            <v-chip size="x-small" color="deep-purple" variant="flat" prepend-icon="mdi-sparkles">L3 AI 视觉质检</v-chip>
+            <h2 class="workspace-section-title">争议样本根因诊断与复标规范建议</h2>
+            <v-chip size="x-small" :color="aiTelemetry?.configured ? 'success' : 'secondary'" variant="tonal">
+              {{ aiTelemetry?.configured ? `VLM: ${aiTelemetry.vision_model}` : '本地演示模式（配置 AI_API_KEY 切换真实 VLM）' }}
+            </v-chip>
+          </div>
+          <p class="text-caption text-medium-emphasis mt-1">
+            仅针对 L2 脚本筛出的 Top 低一致争议样本看图归因，提炼可附入下一轮复标的规范补丁，并追踪终审采纳率。
+          </p>
+        </div>
+        <div class="d-flex align-center flex-wrap ga-2">
+          <v-chip v-if="aiTelemetry?.direct_adoption_rate != null" size="x-small" color="success" variant="tonal">
+            AI 终审直接采纳率 {{ percent(aiTelemetry.direct_adoption_rate) }}
+          </v-chip>
+          <v-chip v-if="aiTelemetry?.total_tokens" size="x-small" color="secondary" variant="outlined">
+            累计 {{ aiTelemetry.total_tokens }} tokens
+          </v-chip>
+          <v-btn
+            color="deep-purple"
+            variant="flat"
+            size="small"
+            rounded="lg"
+            prepend-icon="mdi-auto-fix"
+            :loading="runningTaskDiagnosis"
+            @click="runTaskDiagnosis"
+          >
+            {{ taskDiagnosis ? '重新运行任务诊断' : '运行任务级 AI 诊断' }}
+          </v-btn>
+        </div>
+      </div>
+
+      <div v-if="taskDiagnosis?.result" class="ai-diagnosis-body">
+        <p class="text-body-2 mb-3">{{ taskDiagnosis.result.executive_summary }}</p>
+
+        <div class="diagnosis-grid">
+          <div class="diag-box">
+            <div class="text-caption font-weight-bold text-medium-emphasis mb-2">优先处理建议</div>
+            <ul class="diag-list">
+              <li v-for="(act, idx) in (taskDiagnosis.result.priority_actions || [])" :key="idx">{{ act }}</li>
+            </ul>
+          </div>
+
+          <div class="diag-box">
+            <div class="d-flex align-center justify-space-between mb-2">
+              <span class="text-caption font-weight-bold text-medium-emphasis">复标规范补丁（可带入复标任务描述）</span>
+              <v-btn
+                v-if="combinedGuidelinePatch"
+                size="x-small"
+                variant="tonal"
+                color="primary"
+                prepend-icon="mdi-content-copy"
+                @click="copyGuidelinePatch"
+              >
+                复制规范
+              </v-btn>
+            </div>
+            <div v-if="taskDiagnosis.result.guideline_patches?.length" class="d-grid ga-2">
+              <div v-for="(p, idx) in taskDiagnosis.result.guideline_patches" :key="idx" class="patch-item">
+                <strong class="text-caption">{{ p.question }}</strong>
+                <div class="text-caption text-medium-emphasis">{{ p.suggested_addition }}</div>
+              </div>
+            </div>
+            <p v-else class="text-caption text-medium-emphasis mb-0">当前各题目口径整体清晰，无需额外补充规范。</p>
+          </div>
+        </div>
+      </div>
+    </v-card>
 
     <v-progress-linear v-if="loading" indeterminate color="primary" class="mt-3" />
 
@@ -198,13 +347,18 @@
                 @click="sampleDetail = item">
                 详情
               </v-btn>
+              <v-btn color="deep-purple" variant="tonal" size="small" prepend-icon="mdi-sparkles"
+                :loading="auditingSampleId === item.sample_id"
+                @click="openAdjudicationWithAI(item)">
+                AI 审阅
+              </v-btn>
               <v-btn color="success" variant="tonal" size="small" prepend-icon="mdi-gavel"
                 @click="openAdjudication(item)">
-                {{ adjudications[String(item.sample_id)] ? '改裁定' : '终审裁定' }}
+                {{ adjudications[String(item.sample_id)] ? '改裁定' : '终审' }}
               </v-btn>
               <v-btn v-if="item.suggestion" color="primary" variant="outlined" size="small"
                 :disabled="!canConfirm(item)" @click="openConfirmation(item)">
-                确认复标
+                复标
               </v-btn>
             </div>
           </template>
@@ -311,7 +465,7 @@
         <router-link
           v-for="round in rounds"
           :key="round.id"
-          :to="{ name: 'taskProgress', params: { id: round.id } }"
+          :to="{ name: 'taskWorkspace', params: { id: round.id }, query: { tab: 'progress' } }"
           class="round-row"
         >
           <div class="d-flex align-center ga-3 flex-wrap">
@@ -420,22 +574,75 @@
       @update:model-value="visible => { if (!visible) confirmSample = null }" @confirm="confirmRound">
       <v-text-field v-if="confirmSample" v-model="additionalCount" label="新增标注者人数" type="number"
         :min="1" :max="confirmSample.suggestion.additional_votes" :disabled="confirming" variant="outlined" density="compact" class="mt-3" />
-      <v-alert v-if="confirmError" type="error" variant="tonal" density="compact">{{ confirmError }}</v-alert>
+      <v-textarea v-if="confirmSample" v-model="reannotationGuidelineNote" label="本轮复标规范补充（可选，可自动带入 AI 诊断建议）"
+        rows="2" variant="outlined" density="compact" class="mt-2" hide-details />
+      <v-alert v-if="confirmError" type="error" variant="tonal" density="compact" class="mt-2">{{ confirmError }}</v-alert>
     </ActionDialog>
 
-    <!-- 管理员终审裁定弹窗 -->
-    <v-dialog :model-value="Boolean(adjudicateSample)" max-width="860" scrollable
+    <!-- 管理员终审裁定弹窗（集成 L3 单样本 AI 视觉分析 + 一键预填 + 一键转黄金题） -->
+    <v-dialog :model-value="Boolean(adjudicateSample)" max-width="920" scrollable
       @update:model-value="visible => { if (!visible && !adjudicating) adjudicateSample = null }">
       <v-card v-if="adjudicateSample" rounded="lg">
         <v-card-title class="d-flex align-center justify-space-between pa-4 border-b">
           <div>
             <div class="text-subtitle-1 font-weight-bold">终审裁定 · {{ adjudicateSample.label }}</div>
-            <div class="text-caption text-medium-emphasis">管理员直接拍板最终真值（Ground Truth），导出标注结果时一并包含</div>
+            <div class="text-caption text-medium-emphasis">管理员直接拍板最终真值（Ground Truth），可借助 AI 视觉拆解分歧并一键沉淀为黄金校准题</div>
           </div>
           <v-btn icon="mdi-close" variant="text" size="small" aria-label="关闭弹窗"
             :disabled="adjudicating" @click="adjudicateSample = null" />
         </v-card-title>
         <v-card-text class="pa-5">
+          <!-- L3 单样本 AI 视觉分歧拆解卡片 -->
+          <div class="ai-sample-box mb-4">
+            <div class="d-flex align-center justify-space-between flex-wrap ga-2 mb-2">
+              <div class="d-flex align-center ga-2">
+                <v-chip size="x-small" color="deep-purple" variant="flat" prepend-icon="mdi-sparkles">L3 AI 视觉分歧分析</v-chip>
+                <v-chip v-if="activeSampleAudit?.result?.root_cause_label" size="x-small" color="warning" variant="tonal">
+                  {{ activeSampleAudit.result.root_cause_label }}
+                </v-chip>
+                <v-chip v-if="activeSampleAudit?.result?.confidence" size="x-small" color="secondary" variant="outlined">
+                  置信度 {{ Math.round(activeSampleAudit.result.confidence * 100) }}%
+                </v-chip>
+              </div>
+              <div class="d-flex ga-2">
+                <v-btn
+                  v-if="activeSampleAudit?.result?.suggested_decisions && Object.keys(activeSampleAudit.result.suggested_decisions).length"
+                  size="x-small"
+                  color="success"
+                  variant="tonal"
+                  prepend-icon="mdi-check-all"
+                  @click="applyAISuggestedDecisions"
+                >
+                  一键填入推荐终审
+                </v-btn>
+                <v-btn
+                  size="x-small"
+                  color="deep-purple"
+                  variant="tonal"
+                  prepend-icon="mdi-auto-fix"
+                  :loading="auditingSampleId === adjudicateSample.sample_id"
+                  @click="runSampleAudit(adjudicateSample.sample_id)"
+                >
+                  {{ activeSampleAudit ? '重新分析' : 'AI 看图分析分歧' }}
+                </v-btn>
+              </div>
+            </div>
+
+            <div v-if="activeSampleAudit?.result" class="text-body-2">
+              <p class="mb-2">{{ activeSampleAudit.result.root_cause_summary }}</p>
+              <ul v-if="activeSampleAudit.result.visual_observations?.length" class="diag-list mb-2">
+                <li v-for="(obs, idx) in activeSampleAudit.result.visual_observations" :key="idx">{{ obs }}</li>
+              </ul>
+              <div class="d-flex flex-wrap align-center ga-2 text-caption text-medium-emphasis">
+                <strong class="text-deep-purple">{{ activeSampleAudit.result.recommended_action_label }}</strong>
+                <span v-if="activeSampleAudit.result.guideline_tip">· 规范提示：{{ activeSampleAudit.result.guideline_tip }}</span>
+              </div>
+            </div>
+            <p v-else class="text-caption text-medium-emphasis mb-0">
+              点击右上角「AI 看图分析分歧」，系统将结合原图与标注员投票拆解视觉差异，并给出可一键填入的参考终审答案。
+            </p>
+          </div>
+
           <div class="adj-grid">
             <div>
               <div v-if="activeSampleMedia" class="adj-media mb-4">
@@ -490,6 +697,10 @@
             :disabled="adjudicating" @click="clearAdjudication">
             撤销裁定
           </v-btn>
+          <v-btn v-if="adjudications[String(adjudicateSample.sample_id)]" color="amber-darken-3" variant="tonal"
+            prepend-icon="mdi-shield-star-outline" :loading="promotingGold" @click="promoteToGold">
+            一键设为黄金题
+          </v-btn>
           <v-spacer />
           <v-btn variant="text" :disabled="adjudicating" @click="adjudicateSample = null">取消</v-btn>
           <v-btn color="primary" variant="flat" :loading="adjudicating" @click="saveAdjudication">
@@ -510,11 +721,24 @@ import ActionDialog from '@/components/ActionDialog.vue'
 import PairImages from '@/components/PairImages.vue'
 import QualityOverview from './components/QualityOverview.vue'
 
+const props = defineProps({
+  embedded: { type: Boolean, default: false },
+})
+
 const route = useRoute()
 const task = ref(null)
 const taskTemplates = ref([])
 const adjudications = ref({})
 const sampleMedia = ref({})
+const goldQc = ref([])
+const sampleAudits = ref({})
+const taskDiagnosis = ref(null)
+const aiTelemetry = ref(null)
+const togglingExcludeId = ref(null)
+const auditingSampleId = ref(null)
+const runningTaskDiagnosis = ref(false)
+const promotingGold = ref(false)
+const reannotationGuidelineNote = ref('')
 const result = ref(null)
 const runs = ref([])
 const rounds = ref([])
@@ -673,6 +897,10 @@ async function load(runId) {
     taskTemplates.value = data.templates || []
     adjudications.value = data.adjudications || {}
     sampleMedia.value = data.sample_media || {}
+    goldQc.value = data.gold_qc || []
+    sampleAudits.value = data.sample_audits || {}
+    taskDiagnosis.value = data.task_diagnosis || null
+    aiTelemetry.value = data.ai_telemetry || null
     result.value = data.result
     selectedRunId.value = data.selected_run_id
     rounds.value = data.rounds
@@ -709,6 +937,7 @@ async function runQuality() {
 function openConfirmation(sample) {
   confirmSample.value = sample
   additionalCount.value = sample.suggestion.additional_votes
+  reannotationGuidelineNote.value = combinedGuidelinePatch.value
   confirmError.value = ''
 }
 
@@ -717,7 +946,10 @@ async function confirmRound() {
   confirmError.value = ''
   try {
     const { data } = await axios.post(endpoint.value + '/reannotation/', {
-      run_id: selectedRunId.value, sample_id: confirmSample.value.sample_id, annotator_count: additionalCount.value,
+      run_id: selectedRunId.value,
+      sample_id: confirmSample.value.sample_id,
+      annotator_count: additionalCount.value,
+      ...(reannotationGuidelineNote.value.trim() ? { guideline_note: reannotationGuidelineNote.value.trim() } : {}),
     })
     confirmSample.value = null
     success.value = `已创建并分配第 ${data.round_number} 轮复标任务`
@@ -726,6 +958,108 @@ async function confirmRound() {
     confirmError.value = message(err, '创建复标任务失败')
   } finally {
     confirming.value = false
+  }
+}
+
+const excludedCount = computed(() => goldQc.value.filter(item => item.is_excluded).length)
+const activeSampleAudit = computed(() =>
+  adjudicateSample.value ? sampleAudits.value[String(adjudicateSample.value.sample_id)] || null : null,
+)
+const combinedGuidelinePatch = computed(() => {
+  const patches = taskDiagnosis.value?.result?.guideline_patches || []
+  return patches.map(p => `【${p.question}】${p.suggested_addition}`).join('\n')
+})
+
+async function toggleExclude(item) {
+  togglingExcludeId.value = item.user_task_id
+  error.value = ''
+  try {
+    const { data } = await axios.post(
+      `${endpoint.value}/annotators/${item.user_task_id}/exclude/`,
+      { is_excluded: !item.is_excluded },
+    )
+    success.value = `${data.detail}。点击「运行新质检」即可用最新干净样本重算一致率。`
+    await load(selectedRunId.value)
+  } catch (err) {
+    error.value = message(err, '更新屏蔽状态失败')
+  } finally {
+    togglingExcludeId.value = null
+  }
+}
+
+async function runSampleAudit(sampleId) {
+  auditingSampleId.value = sampleId
+  error.value = ''
+  try {
+    const { data } = await axios.post(`${endpoint.value}/ai-audit/`, { scope: 'SAMPLE', sample_id: sampleId })
+    sampleAudits.value = { ...sampleAudits.value, [String(sampleId)]: data }
+  } catch (err) {
+    error.value = message(err, 'AI 视觉分析失败')
+  } finally {
+    auditingSampleId.value = null
+  }
+}
+
+async function openAdjudicationWithAI(sample) {
+  openAdjudication(sample)
+  if (!sampleAudits.value[String(sample.sample_id)]) {
+    await runSampleAudit(sample.sample_id)
+  }
+}
+
+function applyAISuggestedDecisions() {
+  const suggested = activeSampleAudit.value?.result?.suggested_decisions
+  if (!suggested) return
+  const nextForm = { ...adjForm.value }
+  for (const tpl of taskTemplates.value) {
+    const vals = suggested[String(tpl.id)]
+    if (!vals?.length) continue
+    nextForm[tpl.id] = tpl.annotation_type === 'MULTI' ? [...vals] : vals[0]
+  }
+  adjForm.value = nextForm
+  if (!adjNote.value && activeSampleAudit.value?.result?.root_cause_summary) {
+    adjNote.value = `参考 AI 视觉分析：${activeSampleAudit.value.result.root_cause_summary}`
+  }
+}
+
+async function runTaskDiagnosis() {
+  runningTaskDiagnosis.value = true
+  error.value = ''
+  try {
+    const { data } = await axios.post(`${endpoint.value}/ai-audit/`, { scope: 'TASK' })
+    taskDiagnosis.value = data
+    success.value = '已完成 L3 任务级 AI 根因诊断'
+  } catch (err) {
+    error.value = message(err, 'AI 任务诊断失败')
+  } finally {
+    runningTaskDiagnosis.value = false
+  }
+}
+
+async function copyGuidelinePatch() {
+  if (!combinedGuidelinePatch.value) return
+  try {
+    await navigator.clipboard.writeText(combinedGuidelinePatch.value)
+    success.value = '已复制《复标规范补丁》到剪贴板'
+  } catch {
+    error.value = '复制失败，请手动选中复制'
+  }
+}
+
+async function promoteToGold() {
+  if (!adjudicateSample.value) return
+  promotingGold.value = true
+  adjError.value = ''
+  try {
+    await axios.post(`${endpoint.value}/adjudication/to-gold/`, {
+      sample_id: adjudicateSample.value.sample_id,
+      rating_tolerance: 0.5,
+    })
+    success.value = `已将「${adjudicateSample.value.label}」沉淀为数据集黄金校准题`
+  } catch (err) {
+    adjError.value = message(err, '设为黄金题失败')
+  } finally {
+    promotingGold.value = false
   }
 }
 
@@ -795,6 +1129,7 @@ async function saveAdjudication() {
     adjudications.value = { ...adjudications.value, [String(data.sample_id)]: data }
     success.value = `已保存「${adjudicateSample.value.label}」的终审裁定`
     adjudicateSample.value = null
+    await load(selectedRunId.value)
   } catch (err) {
     adjError.value = message(err, '保存终审裁定失败')
   } finally {
@@ -1019,9 +1354,79 @@ watch(() => route.params.id, () => load(), { immediate: true })
   color: var(--workspace-accent);
 }
 
+.l1-annotator-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 10px;
+}
+
+.l1-user-card {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f8fafd;
+  border: 1px solid var(--workspace-border);
+}
+
+.l1-user-card--warn {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.l1-user-card--excluded {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.l3-ai-panel {
+  border-color: #ddd6fe;
+  background: linear-gradient(180deg, #faf8ff 0%, #ffffff 100%);
+}
+
+.ai-diagnosis-body {
+  padding-top: 12px;
+  border-top: 1px solid #ede9fe;
+}
+
+.diagnosis-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.diag-box {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+}
+
+.diag-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.84rem;
+  color: #334155;
+  display: grid;
+  gap: 6px;
+}
+
+.patch-item {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border-left: 3px solid #7c3aed;
+}
+
+.ai-sample-box {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: #f5f3ff;
+  border: 1px solid #ddd6fe;
+}
+
 @media (max-width: 760px) {
   .detail-modal-grid,
-  .adj-grid { grid-template-columns: minmax(0, 1fr); }
+  .adj-grid,
+  .diagnosis-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 520px) {

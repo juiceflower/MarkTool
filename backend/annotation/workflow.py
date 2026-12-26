@@ -5,7 +5,10 @@ from django.db.models.functions import Random
 
 from rest_framework.exceptions import ValidationError
 
-from .models import AnnotationRecord, AnnotationTemplate, AnnotatorProfile, TaskTargetImage, TaskTargetPair, UserTask
+from .models import (
+    AnnotationRecord, AnnotationTemplate, AnnotatorProfile,
+    TaskTargetImage, TaskTargetPair, UserTask, UserTaskSample,
+)
 from .serializers import AnnotationTemplateSerializer
 
 
@@ -309,6 +312,27 @@ def task_samples(task, include_rejected=False):
     return "image", TaskTargetImage.objects.filter(task=task).select_related("image").order_by("id")
 
 
+def assignment_sample_links(assignment, include_rejected=False):
+    """
+    获取单个标注员任务（UserTask）专属的样本列表（按个人 Shuffle 后的 order_index 排序）。
+    兼容旧任务：若未生成 UserTaskSample 切包记录，自动回退为任务全部常规样本。
+    """
+    task = assignment.task
+    kind = "pair" if task.sample_type == "PAIR" else "image"
+    qs = UserTaskSample.objects.filter(user_task=assignment)
+    if qs.exists():
+        if kind == "pair":
+            if not include_rejected:
+                rejected_pair_ids = set(
+                    TaskTargetPair.objects.filter(task=task, rejected=True).values_list("pair_id", flat=True)
+                )
+                if rejected_pair_ids:
+                    qs = qs.exclude(pair_id__in=rejected_pair_ids)
+            return kind, qs.select_related("pair__first_image", "pair__second_image").order_by("order_index", "id")
+        return kind, qs.select_related("image").order_by("order_index", "id")
+    return task_samples(task, include_rejected=include_rejected)
+
+
 def _has_answer(answers):
     if not isinstance(answers, list) or not answers:
         return False
@@ -322,15 +346,39 @@ def completion_map(task, assignment_ids):
     required = {t["id"] for t in templates if (t.get("config") or {}).get("required", True) is not False}
     if not required:
         required = {t["id"] for t in templates}
+    all_ids = set(ids)
+    packet_rows = list(
+        UserTaskSample.objects.filter(user_task_id__in=assignment_ids)
+        .order_by("order_index", "id")
+        .values_list("user_task_id", sample + "_id")
+    )
+    for _, sid in packet_rows:
+        if sid is not None:
+            all_ids.add(sid)
     completed = defaultdict(set)
     for assignment, sample_id, template, answers in AnnotationRecord.objects.filter(
         user_task_id__in=assignment_ids,
         template_id__in=required,
-        **{sample + "_id__in": ids},
+        **{sample + "_id__in": all_ids},
     ).values_list("user_task_id", sample + "_id", "template_id", "answers"):
         if _has_answer(answers):
             completed[assignment, sample_id].add(template)
     return ids, required, completed
+
+
+def assignment_sample_ids_map(task, assignment_ids):
+    """返回每个 user_task_id 各自应完成的 sample_id 列表（兼容切包与旧整包模式）"""
+    sample, links = task_samples(task)
+    fallback_ids = list(links.values_list(sample + "_id", flat=True))
+    by_ut = defaultdict(list)
+    for ut_id, sid in (
+        UserTaskSample.objects.filter(user_task_id__in=assignment_ids)
+        .order_by("order_index", "id")
+        .values_list("user_task_id", sample + "_id")
+    ):
+        if sid is not None:
+            by_ut[ut_id].append(sid)
+    return {ut_id: (by_ut[ut_id] if ut_id in by_ut else fallback_ids) for ut_id in assignment_ids}
 
 
 def assign_annotators(task, count, excluded_users=()):

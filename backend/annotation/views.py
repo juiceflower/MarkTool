@@ -33,9 +33,11 @@ from .serializers import AnnotatorProfileSerializer, AnnotationTaskSerializer
 from .serializers import UserTaskSerializer, UserTaskSelfSerializer, AnnotationTemplateSerializer
 from .serializers import ImageCurrentUserTaskSerializer
 from .workflow import (
-    assign_annotators, completion_map, normalize_answer, prior_sample_assignees, task_samples, task_templates,
+    assign_annotators, assignment_sample_ids_map, assignment_sample_links,
+    completion_map, normalize_answer, prior_sample_assignees, task_samples, task_templates,
     validate_template,
 )
+from .batching import evaluate_user_task_gold
 
 
 def pair_data(link, assignment_id=None):
@@ -55,7 +57,7 @@ def pair_data(link, assignment_id=None):
                          f"{pair.second_image.original_name or pair.second_image_id}",
         "file_url": sides[0]["file_url"],
         "sides": sides,
-        "rejected": link.rejected,
+        "rejected": getattr(link, "rejected", False),
     }
 
 
@@ -705,26 +707,27 @@ class UserTaskView(APIView):
         if not task:
             return Response({"detail": "未找到该任务"}, status=status.HTTP_404_NOT_FOUND)
 
-        qs = (UserTask.objects
-              .filter(task_id=task_id)
-              .only("id", "task_id", "user_id", "status", "assigned_at")
-              .order_by("id"))
-
-        # serializer = UserTaskSerializer(qs, many=True)
-        # return Response({
-        #     "task_id": int(task_id),
-        #     "count": qs.count(),
-        #     "results": serializer.data
-        # }, status=status.HTTP_200_OK)
+        qs = list(
+            UserTask.objects
+            .filter(task_id=task_id)
+            .select_related("user", "task")
+            .order_by("id")
+        )
 
         base_items = UserTaskSerializer(qs, many=True).data
+        ut_obj_map = {ut.pk: ut for ut in qs}
         user_task_ids = [row["id"] for row in base_items]
+        templates = task_templates(task)
 
-        sample_ids, required, completed = completion_map(task, user_task_ids)
+        _, required, completed = completion_map(task, user_task_ids)
+        per_ut_ids = assignment_sample_ids_map(task, user_task_ids)
         results = []
         for item in base_items:
-            item["completed_images"] = sum(completed[item["id"], sample_id] == required for sample_id in sample_ids)
-            item["total_images"] = len(sample_ids)
+            my_ids = per_ut_ids.get(item["id"], [])
+            item["completed_images"] = sum(completed[item["id"], sample_id] == required for sample_id in my_ids)
+            item["total_images"] = len(my_ids)
+            ut_obj = ut_obj_map.get(item["id"])
+            item["gold_qc"] = evaluate_user_task_gold(ut_obj, templates=templates) if ut_obj else None
             results.append(item)
 
         return Response({
@@ -870,9 +873,10 @@ class CurrentUserTaskView(APIView):
         assignment = active_assignment(request, request.query_params, allow_readonly=True)
         task = assignment.task
         readonly = not (assignment.status == "ONGOING" and task.status == "ONGOING")
-        sample, links = task_samples(task, include_rejected=readonly)
-        ids, required, completed = completion_map(task, [assignment.pk])
-        semantics = dict(ImagePreprocessInfoHW.objects.filter(image_id__in=ids).values_list("image_id", "semantics")) if sample == "image" else {}
+        sample, links = assignment_sample_links(assignment, include_rejected=readonly)
+        _, required, completed = completion_map(task, [assignment.pk])
+        my_ids = [getattr(link, sample + "_id") for link in links]
+        semantics = dict(ImagePreprocessInfoHW.objects.filter(image_id__in=my_ids).values_list("image_id", "semantics")) if sample == "image" else {}
         samples = []
         for link in links:
             if sample == "pair":
@@ -913,11 +917,14 @@ class CurrentUserTaskView(APIView):
     def post(self, request):
         assignment = active_assignment(request, request.data, lock=True)
         task = assignment.task
-        ids, required, completed = completion_map(task, [assignment.pk])
+        _, required, completed = completion_map(task, [assignment.pk])
+        ids = assignment_sample_ids_map(task, [assignment.pk]).get(assignment.pk, [])
         if not ids or any(completed[assignment.pk, sample_id] != required for sample_id in ids):
             raise ValidationError("存在未完成的标注样本")
         assignment.status = "COMPLETED"
         assignment.save(update_fields=["status"])
+        if not UserTask.objects.filter(user_id=assignment.user_id, status="ONGOING").exists():
+            AnnotatorProfile.objects.filter(user_id=assignment.user_id).update(has_task=False)
         if not UserTask.objects.filter(task=task, status="ONGOING").exists():
             task.status = "COMPLETED"
             task.save(update_fields=["status"])
@@ -928,7 +935,7 @@ class AnnotationRecordView(APIView):
     permission_classes = [IsAuthenticated]
 
     def sample_filter(self, assignment, source, include_rejected=False):
-        kind, links = task_samples(assignment.task, include_rejected=include_rejected)
+        kind, links = assignment_sample_links(assignment, include_rejected=include_rejected)
         other = "pair" if kind == "image" else "image"
         sample_key = kind + "_id"
         sample_id = source.get(sample_key)

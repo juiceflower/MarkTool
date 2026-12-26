@@ -1,6 +1,6 @@
 <template>
-    <div class="workspace-page progress-page">
-        <header class="workspace-heading">
+    <div :class="embedded ? 'progress-page progress-page--embedded' : 'workspace-page progress-page'">
+        <header v-if="!embedded" class="workspace-heading">
             <div>
                 <v-btn class="ml-n4 mb-1" prepend-icon="mdi-arrow-left" variant="text" @click="goBack">标注任务</v-btn>
                 <h1>{{ taskInfo.name || '任务详情' }}</h1>
@@ -82,6 +82,21 @@
                         
                         <template v-slot:item.images="{ item }">
                             <span class="font-weight-medium">{{ item.completed_images }}/{{ item.total_images }}</span>
+                        </template>
+
+                        <template v-slot:item.gold_qc="{ item }">
+                            <div class="d-flex align-center ga-1 flex-wrap">
+                                <v-chip
+                                    v-if="item.gold_qc?.gold_total > 0"
+                                    size="x-small"
+                                    :color="item.gold_qc.status === 'PASS' ? 'success' : item.gold_qc.status === 'WARN' ? 'warning' : item.gold_qc.status === 'FAIL' ? 'error' : 'secondary'"
+                                    variant="tonal"
+                                >
+                                    {{ item.gold_qc.pass_rate != null ? `${Math.round(item.gold_qc.pass_rate * 100)}% (${item.gold_qc.gold_passed}/${item.gold_qc.gold_answered})` : `待作答 (0/${item.gold_qc.gold_total})` }}
+                                </v-chip>
+                                <span v-else class="text-caption text-medium-emphasis">—</span>
+                                <v-chip v-if="item.is_excluded" size="x-small" color="error" variant="flat">已屏蔽</v-chip>
+                            </div>
                         </template>
                         
                         <template v-slot:item.assigned_at="{ item }">
@@ -312,6 +327,12 @@ import { displayedPoint } from '@/utils/imageCoordinates'
 
 export default {
     name: 'TaskProgress',
+    props: {
+        embedded: {
+            type: Boolean,
+            default: false,
+        },
+    },
     components: {
         ActionDialog, AutoReviewResult, PairImages, SampleAnnotationInspector
     },
@@ -348,11 +369,12 @@ export default {
             
             // 用户进度表格头部
             userProgressHeaders: [
-                { title: '用户', key: 'user.username', width: '200px' },
-                { title: '状态', key: 'status', width: '120px' },
-                { title: '进度', key: 'progress', width: '200px', sortable: false },
-                { title: '图片数量', key: 'images', width: '120px' },
-                { title: '分配时间', key: 'assigned_at', width: '150px' }
+                { title: '用户', key: 'user.username', width: '180px' },
+                { title: '状态', key: 'status', width: '110px' },
+                { title: '进度', key: 'progress', width: '190px', sortable: false },
+                { title: '包内样本', key: 'images', width: '110px' },
+                { title: '黄金题 (L1)', key: 'gold_qc', width: '150px', sortable: false },
+                { title: '分配时间', key: 'assigned_at', width: '140px' }
             ],
 
             // 审核相关数据

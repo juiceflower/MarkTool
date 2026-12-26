@@ -32,11 +32,9 @@
             <div v-else-if="!tasks.length" class="workspace-panel workspace-empty">暂无匹配的任务</div>
             <div v-else-if="isShowTypeCard" class="task-grid">
                 <TaskCard v-for="task in tasks" :key="task.id" :task-data="task"
-                    @view-detail="viewTaskDetail" @edit-task="editTask"
-                    @assign-images="assignImages" @assign-annotators="assignAnnotators" />
+                    @view-detail="viewTaskDetail" @open-tab="openTaskTab" />
             </div>
-            <TaskList v-else :task-data="tasks" @view-detail="viewTaskDetail" @edit-task="editTask"
-                @assign-images="assignImages" @assign-annotators="assignAnnotators" />
+            <TaskList v-else :task-data="tasks" @view-detail="viewTaskDetail" @open-tab="openTaskTab" />
             <v-pagination v-if="totalPages > 1" v-model="currentPage" :length="totalPages"
                 :total-visible="5" @update:model-value="loadTasks" />
         </section>
@@ -228,65 +226,24 @@ export default {
             this.$router.push({ name: 'createTask' })
         },
 
-        // 查看任务详情
+        // 进入统一任务工作台（根据状态自动定位最优阶段标签）
         viewTaskDetail(task) {
-            // 将任务数据存储到store中
             const adminStore = useAdminStore()
             adminStore.setCurrentTaskData(task)
-            
             this.$router.push({
-                name: 'taskProgress',
-                params: { 
-                    id: task.id
-                }
+                name: 'taskWorkspace',
+                params: { id: task.id },
             })
         },
 
-        // 编辑任务
-        editTask(task) {
-            // 将任务数据存储到store中
+        // 直接进入工作台指定标签页（dispatch / progress / quality）
+        openTaskTab({ task, tab }) {
             const adminStore = useAdminStore()
             adminStore.setCurrentTaskData(task)
-            
-            // 导航到任务配置页面，只传递任务ID
             this.$router.push({
-                name: 'taskConfig',
-                params: { 
-                    id: task.id
-                }
-            })
-        },
-
-        // 分配图片
-        assignImages(task) {
-            // 将任务数据存储到store中
-            const adminStore = useAdminStore()
-            adminStore.setCurrentTaskData(task)
-            
-            // 导航到任务分配页面，只传递任务ID
-            this.$router.push({
-                name: 'taskAssignment',
-                params: { 
-                    id: task.id
-                }
-            })
-        },
-
-        // 分配标注者
-        assignAnnotators(task) {
-            // 将任务数据存储到store中
-            const adminStore = useAdminStore()
-            adminStore.setCurrentTaskData(task)
-            
-            // 导航到任务分配页面，指定默认显示标注者分配页面
-            this.$router.push({
-                name: 'taskAssignment',
-                params: { 
-                    id: task.id
-                },
-                query: {
-                    tab: 'annotators'
-                }
+                name: 'taskWorkspace',
+                params: { id: task.id },
+                query: { tab },
             })
         },
 

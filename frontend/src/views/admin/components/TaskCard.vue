@@ -28,20 +28,25 @@
       <div class="task-counts">
         <span><v-icon size="14">mdi-layers-outline</v-icon>{{ taskData.image_count || 0 }} 样本</span>
         <span><v-icon size="14">mdi-account-outline</v-icon>{{ taskData.annotator_count || 0 }} 人</span>
+        <span v-if="taskData.batch_config?.gold_per_user">
+          <v-icon size="14">mdi-shield-star-outline</v-icon>黄金 {{ taskData.batch_config.gold_per_user }}
+        </span>
       </div>
       <div class="card-actions">
         <v-btn color="primary" variant="tonal" size="small" rounded="lg" append-icon="mdi-arrow-right"
-          @click="$emit('view-detail', taskData)">查看详情</v-btn>
+          @click="$emit('view-detail', taskData)">{{ primaryActionLabel }}</v-btn>
         <v-menu>
           <template #activator="{ props }">
             <v-btn v-bind="props" icon="mdi-dots-horizontal" variant="text" size="small"
               :aria-label="'操作：' + taskData.name" />
           </template>
           <v-list density="compact" rounded="lg" class="pa-1">
-            <v-list-item rounded="md" prepend-icon="mdi-pencil-outline" title="任务配置" @click="$emit('edit-task', taskData)" />
-            <v-list-item rounded="md" prepend-icon="mdi-image-plus-outline" title="分配样本" @click="$emit('assign-images', taskData)" />
-            <v-list-item rounded="md" prepend-icon="mdi-account-plus-outline" title="分配标注者" :disabled="taskData.status === 'PENDING'"
-              @click="$emit('assign-annotators', taskData)" />
+            <v-list-item rounded="md" prepend-icon="mdi-package-variant-closed-check" title="分包与派发"
+              @click="$emit('open-tab', { task: taskData, tab: 'dispatch' })" />
+            <v-list-item rounded="md" prepend-icon="mdi-progress-check" title="进度与样本"
+              @click="$emit('open-tab', { task: taskData, tab: 'progress' })" />
+            <v-list-item v-if="!taskData.parent_task_id" rounded="md" prepend-icon="mdi-shield-check-outline" title="质检与 AI 终审"
+              @click="$emit('open-tab', { task: taskData, tab: 'quality' })" />
           </v-list>
         </v-menu>
       </div>
@@ -50,10 +55,18 @@
 </template>
 
 <script setup>
+import { computed } from 'vue'
 import { getStatusColor, getStatusShortText } from '@/utils/taskStatus'
 
-defineProps({ taskData: { type: Object, required: true } })
-defineEmits(['view-detail', 'edit-task', 'assign-images', 'assign-annotators'])
+const props = defineProps({ taskData: { type: Object, required: true } })
+defineEmits(['view-detail', 'open-tab'])
+
+const primaryActionLabel = computed(() => {
+  const s = props.taskData.status
+  if (s === 'PENDING' || s === 'READY') return '分包派发'
+  if ((s === 'COMPLETED' || s === 'REVIEWED') && !props.taskData.parent_task_id) return '质检终审'
+  return '查看进度'
+})
 </script>
 
 <style scoped>

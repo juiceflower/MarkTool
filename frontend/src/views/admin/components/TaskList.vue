@@ -53,46 +53,31 @@
 
             <!-- 操作列 -->
             <template v-slot:item.actions="{ item }">
-                <div class="d-flex gap-1">
+                <div class="d-flex ga-1 align-center">
                     <v-btn
                         @click="$emit('view-detail', item)"
                         color="primary"
-                        variant="outlined"
+                        variant="tonal"
                         size="small"
-                        icon="mdi-eye" aria-label="查看详情"
-                    ></v-btn>
-                    
-                    <v-btn
-                        @click="$emit('edit-task', item)"
-                        color="orange"
-                        variant="outlined"
-                        size="small"
-                        icon="mdi-pencil" aria-label="任务配置"
-                    ></v-btn>
-
+                        rounded="lg"
+                    >进入工作台</v-btn>
                     <v-menu>
                         <template v-slot:activator="{ props }">
                             <v-btn
                                 v-bind="props"
                                 color="grey"
-                                variant="outlined"
+                                variant="text"
                                 size="small"
                                 icon="mdi-dots-vertical" aria-label="更多操作"
                             ></v-btn>
                         </template>
-                        <v-list>
-                            <v-list-item 
-                                @click="$emit('assign-images', item)"
-                                :disabled="false"
-                            >
-                                <v-list-item-title>分配图片</v-list-item-title>
-                            </v-list-item>
-                            <v-list-item 
-                                @click="$emit('assign-annotators', item)"
-                                :disabled="item.status === 'PENDING'"
-                            >
-                                <v-list-item-title>分配标注者</v-list-item-title>
-                            </v-list-item>
+                        <v-list density="compact" rounded="lg" class="pa-1">
+                            <v-list-item rounded="md" prepend-icon="mdi-package-variant-closed-check" title="分包与派发"
+                                @click="$emit('open-tab', { task: item, tab: 'dispatch' })" />
+                            <v-list-item rounded="md" prepend-icon="mdi-progress-check" title="进度与样本"
+                                @click="$emit('open-tab', { task: item, tab: 'progress' })" />
+                            <v-list-item v-if="!item.parent_task_id" rounded="md" prepend-icon="mdi-shield-check-outline" title="质检与 AI 终审"
+                                @click="$emit('open-tab', { task: item, tab: 'quality' })" />
                         </v-list>
                     </v-menu>
                 </div>
@@ -121,7 +106,7 @@ export default {
             default: () => []
         }
     },
-    emits: ['view-detail', 'edit-task', 'assign-images', 'assign-annotators'],
+    emits: ['view-detail', 'open-tab'],
     data() {
         return {
             search: ref(''),

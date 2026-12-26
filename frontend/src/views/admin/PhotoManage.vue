@@ -67,6 +67,7 @@
           <v-tab value="samples" prepend-icon="mdi-image-multiple-outline">样本列表</v-tab>
           <v-tab value="import" prepend-icon="mdi-folder-zip-outline">导入数据</v-tab>
           <v-tab value="templates" prepend-icon="mdi-format-list-checks">标注模板</v-tab>
+          <v-tab value="gold" prepend-icon="mdi-shield-star-outline">黄金题库</v-tab>
           <v-tab value="export" prepend-icon="mdi-export-variant">导出数据</v-tab>
         </v-tabs>
       </div>
@@ -403,7 +404,16 @@
           </div>
         </div>
 
-        <!-- 4. 导出数据 -->
+        <!-- 4. 黄金校准题库（L1 人员质检基准） -->
+        <div v-if="activeTab === 'gold'">
+          <GoldSampleBankPanel
+            :dataset-id="selectedDataset.id"
+            :images="images"
+            :templates="templates"
+          />
+        </div>
+
+        <!-- 5. 导出数据 -->
         <div v-show="activeTab === 'export'">
           <div class="tab-body">
             <h3 class="workspace-section-title mb-1">导出「{{ selectedDataset.name }}」数据</h3>
@@ -520,17 +530,20 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import axios from 'axios'
 import TemplateEditorModal from '@/components/TemplateEditorModal.vue'
+import GoldSampleBankPanel from './components/GoldSampleBankPanel.vue'
 import { useAdminStore } from '@/stores/admin'
 import { confirmAction, notify } from '@/utils/appFeedback'
 import { formatTemplateSummary, getTypeColor, getTypeIcon, getTypeLabel, TEMPLATE_PRESETS } from '@/utils/templateTypes'
 
+const route = useRoute()
 const adminStore = useAdminStore()
 const datasets = ref([])
 const loadingDatasets = ref(false)
 const selectedDatasetId = ref(null)
-const activeTab = ref('samples')
+const activeTab = ref(['samples', 'import', 'templates', 'gold', 'export'].includes(String(route.query.tab)) ? String(route.query.tab) : 'samples')
 
 const selectedDataset = computed(() => datasets.value.find(d => d.id === selectedDatasetId.value) || null)
 
@@ -596,7 +609,10 @@ async function loadDatasets(keepSelection = true) {
   try {
     const { data } = await axios.get('/api/image/image-dataset/')
     datasets.value = Array.isArray(data) ? data : (data.results || [])
-    if (!keepSelection || !datasets.value.some(d => d.id === selectedDatasetId.value)) {
+    const queryDsId = Number(route.query.datasetId)
+    if (!selectedDatasetId.value && queryDsId && datasets.value.some(d => d.id === queryDsId)) {
+      selectedDatasetId.value = queryDsId
+    } else if (!keepSelection || !datasets.value.some(d => d.id === selectedDatasetId.value)) {
       selectedDatasetId.value = datasets.value[0]?.id ?? null
     }
   } catch {

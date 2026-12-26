@@ -78,7 +78,9 @@
             />
             <v-text-field
               v-model.number="taskForm.annotator_count"
-              label="需要标注者人数 *"
+              label="每样本重叠人数（Overlap K） *"
+              hint="每张图需要几位不同标注员打分，下一步可勾选更多标注员自动均分切包"
+              persistent-hint
               :rules="annotatorCountRules"
               required
               variant="outlined"
@@ -377,9 +379,8 @@ async function handleSubmit() {
       ...(customList.length ? { custom_templates: customList } : {}),
     }
     const { data } = await axios.post('/api/annotation/annotation-task/', payload)
-    createdTaskName.value = data.name
-    createdTaskId.value = data.id
-    successDialog.value = true
+    notify(`任务「${data.name}」已创建，正在进入分包与派发`, 'success')
+    router.push({ name: 'taskWorkspace', params: { id: data.id }, query: { tab: 'dispatch' } })
   } catch (err) {
     const d = err.response?.data
     notify(d?.detail || (Array.isArray(d) ? d.join('，') : '创建任务失败，请重试'), 'error')

@@ -41,7 +41,8 @@ class AnnotationTaskSerializer(serializers.ModelSerializer):
         fields = [
             "id", "name", "description",
             "dataset", "category", "image_count", "annotator_count",
-            "status", "sample_type", "template_version", "parent_task_id", "round_number",
+            "status", "sample_type", "template_version", "batch_config",
+            "parent_task_id", "round_number",
             "deadline", "creator",
             "created_at",
         ]
@@ -74,7 +75,7 @@ class UserTaskSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = UserTask
-        fields = ["id", "task_id", "user", "status", "assigned_at"]
+        fields = ["id", "task_id", "user", "status", "assigned_at", "is_excluded", "exclude_reason"]
         read_only_fields = fields
 
     def get_user(self, obj):

@@ -8,7 +8,7 @@ from unicodedata import normalize
 
 from rest_framework.exceptions import ValidationError
 
-from .models import AnnotationRecord, UserTask
+from .models import AnnotationRecord, UserTask, UserTaskSample
 from .workflow import normalize_answer, task_samples, task_templates
 
 FINISHED = ("COMPLETED", "REVIEWED")
@@ -196,18 +196,36 @@ def collect_observations(root, rounds, sample_ids, template_ids):
         if task.status not in FINISHED or not included:
             continue
 
-        assignments = list(UserTask.objects.filter(task=task, status="COMPLETED").order_by("id").values_list(
-            "id", "user_id", "user__username",
-        ))
+        assignments = list(
+            UserTask.objects.filter(task=task, status="COMPLETED", is_excluded=False)
+            .order_by("id")
+            .values_list("id", "user_id", "user__username")
+        )
+        assignment_ids = [row[0] for row in assignments]
+        # 若某 UserTask 使用切包模式，仅统计分给该用户的常规样本（自动跳过未分配样本与暗埋黄金题）
+        packet_regular = defaultdict(set)
+        packet_has_rows = set()
+        for ut_id, sid, is_gold in UserTaskSample.objects.filter(
+            user_task_id__in=assignment_ids
+        ).values_list("user_task_id", sample_key, "is_gold"):
+            packet_has_rows.add(ut_id)
+            if not is_gold and sid is not None:
+                packet_regular[ut_id].add(sid)
+
         records = {
             (row[sample_key], row["user_task_id"], row["template_id"]): row
             for row in AnnotationRecord.objects.filter(
-                user_task__task=task, user_task__status="COMPLETED", template_id__in=template_ids,
+                user_task__task=task,
+                user_task__status="COMPLETED",
+                user_task__is_excluded=False,
+                template_id__in=template_ids,
                 **{sample_key + "__in": included},
             ).values("id", sample_key, "user_task_id", "template_id", "answers", "coordinate_space")
         }
         for sample_id in included:
             for assignment_id, user_id, username in assignments:
+                if assignment_id in packet_has_rows and sample_id not in packet_regular[assignment_id]:
+                    continue
                 for template_id in template_ids:
                     record = records.get((sample_id, assignment_id, template_id))
                     observations[sample_id, template_id].append({

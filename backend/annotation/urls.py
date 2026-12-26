@@ -4,12 +4,24 @@ from .views import TaskTargetImageView, UserTaskView, UserTaskSelfView, Annotati
 from .views import CurrentUserTaskView, AnnotationRecordView, AnnotationTaskReviewView
 from .views import AnnotationTaskAutoReview, TaskTimeoutReassignView
 from .views import DatasetImagesExportZipView, DatasetImagesMetaExportView, DatasetAnnotationsExportView
-from .quality_views import ConfirmReannotationView, SampleAdjudicationView, TaskQualityView
+from .quality_views import AIQualityAuditView, ConfirmReannotationView, SampleAdjudicationView, TaskQualityView
+from .dispatch_views import (
+    GoldSampleView,
+    PromoteAdjudicationToGoldView,
+    TaskDispatchView,
+    ToggleAnnotatorExcludeView,
+)
 
 urlpatterns = [
+    path("tasks/<int:task_id>/dispatch/", TaskDispatchView.as_view()),
     path("tasks/<int:task_id>/quality/", TaskQualityView.as_view()),
+    path("tasks/<int:task_id>/ai-audit/", AIQualityAuditView.as_view()),
+    path("tasks/<int:task_id>/annotators/<int:user_task_id>/exclude/", ToggleAnnotatorExcludeView.as_view()),
     path("tasks/<int:task_id>/reannotation/", ConfirmReannotationView.as_view()),
     path("tasks/<int:task_id>/adjudication/", SampleAdjudicationView.as_view()),
+    path("tasks/<int:task_id>/adjudication/to-gold/", PromoteAdjudicationToGoldView.as_view()),
+    path("gold-samples/", GoldSampleView.as_view()),
+    path("gold-samples/<int:gold_id>/", GoldSampleView.as_view(http_method_names=["delete"])),
     path('annotator-profile/', AnnotatorProfileView.as_view(), name='anntator_profile'), # 标注者信息
     path('annotator-profile-get/', AnnotatorProfileSelfView.as_view(), name="annotator_profile_get"), # 用户获取自己的标注信息
     path('annotation-task/', AnnotationTaskView.as_view(), name="annotation_task"), # 标注任务

@@ -1,7 +1,7 @@
 export default {
     path: '/admin',
     meta: { staffOnly: true },
-    redirect: '/admin/userManage',
+    redirect: '/admin/taskManage',
     children: [
         {
             path: 'userManage',
@@ -28,40 +28,43 @@ export default {
             name: 'datasetExport',
             redirect: { name: 'photoManage' },
         },
-
-
         {
-            path: 'taskDetail/:id',
-            name: 'taskDetail',
-            redirect: to => ({ name: 'taskProgress', params: { id: to.params.id } }),
-        },
-        {
-            path: 'createTask',
+            path: 'tasks/new',
+            alias: 'createTask',
             name: 'createTask',
             component: () => import('../../views/admin/CreateTask.vue'),
         },
         {
+            path: 'tasks/:id',
+            name: 'taskWorkspace',
+            component: () => import('../../views/admin/TaskWorkspace.vue'),
+            props: true,
+        },
+        // 旧版碎片化路由平滑重定向至统一任务工作台对应标签页，保证历史书签与链接零断链
+        {
+            path: 'taskDetail/:id',
+            name: 'taskDetail',
+            redirect: to => ({ name: 'taskWorkspace', params: { id: to.params.id } }),
+        },
+        {
             path: 'taskConfig/:id',
             name: 'taskConfig',
-            component: () => import('../../views/admin/TaskConfig.vue'),
-            props: true,
-        },
-        {
-            path: 'taskQuality/:id',
-            name: 'taskQuality',
-            component: () => import('../../views/admin/TaskQuality.vue'),
-        },
-        {
-            path: 'taskProgress/:id',
-            name: 'taskProgress',
-            component: () => import('../../views/admin/TaskProgress.vue'),
-            props: true,
+            redirect: to => ({ name: 'taskWorkspace', params: { id: to.params.id }, query: { tab: 'dispatch' } }),
         },
         {
             path: 'taskAssignment/:id',
             name: 'taskAssignment',
-            component: () => import('../../views/admin/TaskAssignment.vue'),
-            props: true,
+            redirect: to => ({ name: 'taskWorkspace', params: { id: to.params.id }, query: { tab: 'dispatch' } }),
+        },
+        {
+            path: 'taskProgress/:id',
+            name: 'taskProgress',
+            redirect: to => ({ name: 'taskWorkspace', params: { id: to.params.id }, query: { tab: 'progress' } }),
+        },
+        {
+            path: 'taskQuality/:id',
+            name: 'taskQuality',
+            redirect: to => ({ name: 'taskWorkspace', params: { id: to.params.id }, query: { tab: 'quality' } }),
         },
         {
             path: 'imageDetail/:id',
@@ -72,7 +75,7 @@ export default {
         {
             path: 'taskImageReview/:taskId/:imageId?',
             name: 'taskImageReview',
-            redirect: to => ({ name: 'taskProgress', params: { id: to.params.taskId } }),
+            redirect: to => ({ name: 'taskWorkspace', params: { id: to.params.taskId }, query: { tab: 'progress' } }),
         },
     ],
 }
