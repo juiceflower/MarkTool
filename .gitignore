@@ -1,0 +1,38 @@
+# Python / Django
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+env/
+.env
+.env.*
+!.env.example
+*.sqlite3
+*.sqlite3-journal
+db.sqlite3*
+backend/media/
+backend/tmp_uploads/
+backend/staticfiles/
+celerybeat-schedule*
+*.log
+
+# Node / Vite / Frontend
+node_modules/
+frontend/dist/
+frontend/dist-ssr/
+frontend/coverage/
+frontend/playwright-report/
+frontend/test-results/
+*.local
+.eslintcache
+
+# IDE & OS
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
